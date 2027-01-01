@@ -15,7 +15,7 @@ def wait(f,t=5):
 class Agent:
     """Only what the phone touches."""
     def __init__(s):
-        s.did=[]; s.tasks=[]; s.asleep=False; s.question=None; s.asking=""; s.mine={}; s.partial={}; s.live={}; s.lock=threading.RLock(); s.user=types.SimpleNamespace(lock=threading.Lock(),last=0.0,keyed=0.0); s.hands=D.Hands(s.user)
+        s.did=[]; s.tasks=[]; s.waiting=[]; s.gone=s.asleep=False; s.about=""; s.question=None; s.asking=""; s.mine={}; s.partial={}; s.live={}; s.lock=threading.RLock(); s.user=types.SimpleNamespace(lock=threading.Lock(),last=0.0,keyed=0.0); s.hands=D.Hands(s.user)
         s.ui=lambda n,**k: s.did.append((n,k))
     def quick(s,t): return False
     def hold(s,t): return False

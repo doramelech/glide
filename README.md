@@ -6,7 +6,7 @@ A voice assistant for Windows that operates the PC for you. Say what you want in
 
 > A personal prototype. It really moves the mouse and types on your PC, so watch it the first few times.
 
-[Install on the PC](#install-on-the-pc) · [Connect a phone](#connect-a-phone) · [iPhone](#iphone) · [Problems](#problems) · [Privacy](#privacy)
+[Install on the PC](#install-on-the-pc) · [Connect a phone](#connect-a-phone) · [iPhone](#iphone) · [Apple Watch](#apple-watch) · [Problems](#problems) · [Privacy](#privacy)
 
 ## What it does
 
@@ -101,7 +101,7 @@ With **Auto** (default) Glide works by itself and asks only before risky steps. 
 
 ### Voice shortcuts
 
-One sentence can do several things at once, with no AI. None are built in. You write them in `settings.json`, for example:
+One sentence can do several things in a row, with no AI unless you ask for it. None are built in. You write them in `settings.json`, for example:
 
 ```json
 {
@@ -110,15 +110,35 @@ One sentence can do several things at once, with no AI. None are built in. You w
       "name": "Work",
       "say": ["start work mode", "תפעיל מצב עבודה"],
       "steps": [{ "open": "Notepad" }, { "open": "https://github.com" }]
+    },
+    {
+      "name": "New note",
+      "say": ["new note", "פתק חדש"],
+      "steps": [{ "open": "Notepad" }, { "press": "ctrl+n" }, { "type": "To do today: " }]
+    },
+    {
+      "name": "Music",
+      "say": ["music time", "זמן מוזיקה"],
+      "steps": [{ "open": "Spotify" }, { "ask": "play some quiet jazz" }]
     }
   ]
 }
 ```
 
 - `say`: every sentence that starts it. It has to be the whole sentence, in those words.
-- `steps`: done in this order. The only kind so far is `open`, with an app's name as in the Start menu, or a web address.
+- `steps`: done in this order. Each one is one of these:
 
-Close Glide before you edit the file, then start it again. If something in a shortcut is wrong, Glide says what when it starts and skips only that one. A shortcut runs without asking, also with **Ask first**. "Stop" ends it before the next step.
+| Step | What it does |
+|---|---|
+| `{ "open": "Notepad" }` | Opens an app, by its name in the Start menu, or a web address |
+| `{ "press": "ctrl+n" }` | Presses a key or keys together |
+| `{ "type": "Hello" }` | Types this text |
+| `{ "wait": 2 }` | Waits this many seconds, 60 at most |
+| `{ "ask": "play some jazz" }` | Gives the rest to Claude, as if you had said it. Only as the last step |
+
+After `open`, Glide waits for the window before it presses or types anything. If the window does not come, or another one gets in front, it does not type there.
+
+You can edit the file while Glide runs: save it, and the next sentence uses the new version. To play another playlist, for example, change the words after `ask`. If something in a shortcut is wrong, Glide says what and skips only that one. Other settings in this file are read only when Glide starts, so close it before you change those. A shortcut runs without asking, also with **Ask first**, but risky steps still need your yes, such as Enter in a terminal. What `ask` gives to Claude follows the usual rules. "Stop" ends a shortcut before the next step.
 
 ## Connect a phone
 
@@ -167,6 +187,46 @@ Only devices in your own Tailscale network can open the address. Do not use `tai
 
 What an iPhone does differently: Glide disconnects as soon as you leave the app, the PC's sound starts only after a tap, and holding a finger down shows a ring instead of a buzz.
 
+### Apple Watch
+
+You talk to the watch, Glide does it on the PC, and a short answer comes back. It works through Apple's Shortcuts app, so there is nothing to install. The iPhone app above has to work first, and the iPhone has to be near the watch with Tailscale on.
+
+**1. Get a code.** In the Glide app on the iPhone press **More**, then **Apple Watch**, then **Make a code**, and copy it. It is shown only once, and whoever has it can use Glide on your PC. **Remove the watch** in the same place makes it useless.
+
+**2. Make the shortcut "Glide"** in the iPhone's Shortcuts app, with these actions in this order. A word in `code style` that stands after "variable" is picked from the variables, not typed.
+
+1. **Dictate Text**. Open its options and choose the language you speak.
+2. **Random Number** between 1 and 999999999.
+3. **Get Contents of URL**: your address with `/watch` at the end, like `https://my-pc.tail1234.ts.net/watch`. Open its options and set:
+   - Method: **POST**
+   - Headers: one, with the key `Glide-Watch` and your code as the text
+   - Request Body: **JSON**, with three **Text** fields: `do` is `ask`, `text` is the variable `Dictated Text`, `once` is the variable `Random Number`
+4. **Set Variable** `Reply` to `Contents of URL`.
+5. **Repeat** 15 times. Everything up to step 13 goes inside it.
+6. **Get Dictionary Value**: Value for `more` in the variable `Reply`.
+7. **If** `Dictionary Value` **is** `yes`. Steps 8 to 12 go between **If** and **Otherwise**.
+8. **Get Dictionary Value**: Value for `doing` in `Reply`. Then a second **If**: `Dictionary Value` **is** `ask`. Inside that one:
+   - **Get Dictionary Value**: Value for `text` in `Reply`
+   - **Choose from Menu**, with that `Dictionary Value` as the prompt and three choices: `Yes`, `No` and `Speak`
+   - under **Yes**: **Text** `yes`, then **Set Variable** `Answer` to it
+   - under **No**: **Text** `no`, then **Set Variable** `Answer` to it
+   - under **Speak**: **Dictate Text**, then **Set Variable** `Answer` to it. This is for questions such as "Which Dan?"
+9. After that second **End If**: **Get Dictionary Value**: Value for `job` in `Reply`, then **Set Variable** `Job` to it.
+10. **Get Dictionary Value**: Value for `question` in `Reply`, then **Set Variable** `Question` to it.
+11. **Get Contents of URL** once more, with the same address, method and header. JSON, four **Text** fields: `do` is `next`, and `job`, `question` and `answer` are the variables `Job`, `Question` and `Answer`.
+12. **Set Variable** `Reply` to the new `Contents of URL`.
+13. Under **Otherwise**: **Get Dictionary Value**: Value for `text` in `Reply`, then **Show Result** with it, then **Stop This Shortcut**.
+14. After **End Repeat**: **Show Result** `Still working`. Glide goes on by itself.
+
+**3. Make the shortcut "Glide Stop":** **Get Contents of URL** as above, with one JSON field: `do` is `stop`. Then **Get Dictionary Value** for `text`, and **Show Result**.
+
+**4. Put them on the watch.** Press **i** in each shortcut and turn on **Show on Apple Watch**. On the watch, hold the watch face, press **Edit**, swipe to the complications and choose the shortcut under Shortcuts. If your watch has an Action button: **Settings**, **Action Button**, **Shortcut**.
+
+- A risky step waits 60 seconds for your **Yes**. Without one it is not done.
+- While Glide is closed, the watch says "Glide is starting" and starts it. Ask again after about 20 seconds. This needs the small program below.
+- An empty answer means that nobody was there: the PC is off or asleep, or neither Glide nor that program is running.
+- Do not share these shortcuts: your code is inside.
+
 ### Wake Glide from the phone
 
 This starts a very small program with Windows. It waits for your phone while Glide is closed:
@@ -188,6 +248,7 @@ Now **Wake Glide** in the app starts Glide, and **More > Make Glide dormant** cl
 | It does not hear you | Click the icon and check **Mic on**, and the microphone chosen in Windows' sound settings |
 | It cannot click in one program | That program runs as administrator. Run it normally |
 | "I can't find your PC" on the phone | Same Wi-Fi? Otherwise add the firewall rules above |
+| "Glide does not know this watch" | The code in the shortcut is missing, wrong or replaced. Make a new one in the iPhone app and put it in every shortcut |
 | "That code is wrong or has run out" | Press **Phone** on the PC again for a new code |
 | "Git for Windows is needed once" | Install it, then press **Phone** again |
 
@@ -206,14 +267,15 @@ Now **Wake Glide** in the app starts Glide, and **More > Make Glide dormant** cl
 |---|---|
 | `glide/config.py` | Every setting and its default |
 | `glide/speech.py` | Microphone and speech to text |
-| `glide/intent.py` | Its name, instant commands, dictation, stop |
-| `glide/shortcuts.py` | Saved voice shortcuts: reading and matching them |
+| `glide/intent.py` | Its name, instant commands, dictation, stop. `ORDERS` lists the built-in sentences about Glide itself |
+| `glide/shortcuts.py` | Saved voice shortcuts: reading and matching them. `STEPS` lists the kinds of steps |
 | `glide/agent.py`, `job.py` | Running tasks, checklists, long jobs |
 | `glide/brain.py` | Talking to Claude, and the commands it can use |
 | `glide/desktop.py` | Screenshots, buttons, mouse and keyboard |
 | `glide/safety.py`, `chats.py` | What needs a yes, and the check for the right person |
 | `glide/overlay.py`, `show.py`, `rig.py`, `gl.py` | The icon and everything drawn |
 | `glide/remote.py`, `dormant.py`, `sound.py` | The PC's side of the phone app |
+| `glide/watch.py` | The Apple Watch's way in: `/watch` on the same port as the iPhone's |
 | `glide/web.py`, `phone/web/` | The iPhone's web app and its way in, port 47801 on this PC only |
 | `phone/` | The Android app, plain Java without libraries |
 

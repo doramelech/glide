@@ -10,6 +10,7 @@ from . import desktop as D
 from .dormant import BIGGEST, PORT, Hello, Keys, addresses, ensure, near, read
 from .log import log as note_down, oops
 from .speech import BLOCK, RATE, Listener
+from .watch import Gate, Wrist
 from .web import Web
 
 LETTERS, CODE_LIFE, TRIES, ROUNDS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", 180, 5, 200_000
@@ -200,6 +201,11 @@ class Session:
         elif t == "mic": note_down("phone: microphone:", " ".join(str(m.get("text", "")).split())[:400])
         elif t == "lang":
             if (v := m.get("v")) in ("auto", "en", "he"): self.home.cfg["language"] = v; self.home.ui("language", to=v)          # at once, for what is said next; the window thread keeps it
+        elif t == "watch":          # the Apple Watch: let it in, throw it out, or only ask
+            k, new = self.home.keys, None; do = m.get("do")
+            if do == "new": new = k.add_watch(); note_down("watch: let in by", self.name)
+            elif do == "drop": k.drop_watch(); note_down("watch: removed by", self.name)
+            self.say({"t": "watch", "since": k.watch["since"] if k.watch else "", **({"secret": new} if new else {})})
         elif t == "dormant":
             try: ensure()
             except OSError as e: return self.say({"t": "answer", "text": f"I stay on, because nothing would be left to wake me: {e}", "bad": True})
@@ -244,7 +250,7 @@ class Phone:
     """The door: waits for phones, checks who they are and passes on Glide's news."""
     def __init__(self, cfg, agent, stt, desk, ui, keys=None, host="0.0.0.0", grab=None, sounds=None):
         self.cfg, self.agent, self.desk, self.ui, self.keys, self.host, self.grab = cfg, agent, desk, ui, keys or Keys(), host, grab
-        self.sounds = sounds or self._sounds
+        self.sounds = sounds or self._sounds; self.wrist = Wrist(agent)
         self.ear = Ear(stt, agent, desk, self.tell); self.ear.start(); self.loop, self.now, self.code, self.port, self.web_port = None, None, None, 0, 0; self.camera = ThreadPoolExecutor(1, "phone-camera"); self.doing, self.at_door, self.lock = "idle", 0, threading.Lock()
     def _sounds(self, *a):
         from .sound import Stream           # only when a phone wants to hear something
@@ -275,7 +281,7 @@ class Phone:
         c = self.keys.context(); s = await asyncio.start_server(self._come, self.host, self.cfg.get("phone_port", PORT), ssl=c, ssl_handshake_timeout=8, ssl_shutdown_timeout=2, limit=BIGGEST * 2); self.port = s.sockets[0].getsockname()[1]; udp = None
         try: udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(lambda: Hello(self), local_addr=(self.host, self.port))
         except OSError as e: note_down("phone: cannot be found by itself, only by address:", e)
-        try: web = await Web(self._come).open(self.cfg.get("phone_port", PORT) and self.port + 1); self.web_port = web.port
+        try: web = await Web(self._come, Gate(self.keys, self.wrist.do)).open(self.cfg.get("phone_port", PORT) and self.port + 1); self.web_port = web.port
         except OSError as e: web = None; note_down("phone: no iPhone app:", e)
         return s, udp, web
     def stop(self):
@@ -331,7 +337,7 @@ class Phone:
         except RuntimeError: pass           # closing down
     def news(self, name, k):
         """Every event of Glide passes here on its way to the screen. Steps are left out: they are only noise there."""
-        t = str(k.get("text") or "")
+        self.wrist.news(name, k); t = str(k.get("text") or "")
         if name in ("thinking", "acting"): self.state("busy")
         elif name in ("answer", "error"): self.tell({"t": "answer", "text": t, "bad": name == "error"}); self.state("idle")
         elif name == "note": self.tell({"t": "answer", "text": t, "bad": False})

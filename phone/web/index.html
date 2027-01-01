@@ -29,6 +29,7 @@
       <div id="menu" hidden>
         <button id="m-speak" role="menuitemcheckbox">Read answers aloud</button>
         <button id="m-fit">Show the whole screen</button>
+        <button id="m-watch">Apple Watch</button>
         <button id="m-dormant">Make Glide dormant</button>
         <button id="m-forget">Forget this PC</button>
       </div>
@@ -63,6 +64,17 @@
   <input id="code" maxlength="9" placeholder="Code" aria-label="Code" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
   <button id="door-go" class="strong wide">Connect</button>
   <p id="door-note" role="alert"></p>
+</section>
+<section id="wrist" class="page" hidden>
+  <h1>Apple Watch</h1>
+  <p id="w-note" role="status"></p>
+  <div id="w-new" hidden>
+    <input id="w-secret" readonly aria-label="The code for the watch">
+    <button id="w-copy" class="strong wide">Copy the code</button>
+  </div>
+  <button id="w-make" class="wide"></button>
+  <button id="w-drop" class="wide">Remove the watch</button>
+  <button id="w-close" class="wide">Close</button>
 </section>
 </body>
 </html>

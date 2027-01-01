@@ -111,7 +111,7 @@ py -3.13 -m venv .venv
 
 ### קיצורים קוליים
 
-משפט אחד יכול לעשות כמה דברים ברצף, בלי AI. אין קיצורים מוכנים מראש. כותבים אותם ב-`settings.json`, למשל:
+משפט אחד יכול לעשות כמה דברים ברצף, בלי AI אלא אם מבקשים. אין קיצורים מוכנים מראש. כותבים אותם ב-`settings.json`, למשל:
 
 <div dir="ltr">
 
@@ -122,6 +122,16 @@ py -3.13 -m venv .venv
       "name": "Work",
       "say": ["start work mode", "תפעיל מצב עבודה"],
       "steps": [{ "open": "Notepad" }, { "open": "https://github.com" }]
+    },
+    {
+      "name": "New note",
+      "say": ["new note", "פתק חדש"],
+      "steps": [{ "open": "Notepad" }, { "press": "ctrl+n" }, { "type": "To do today: " }]
+    },
+    {
+      "name": "Music",
+      "say": ["music time", "זמן מוזיקה"],
+      "steps": [{ "open": "Spotify" }, { "ask": "play some quiet jazz" }]
     }
   ]
 }
@@ -130,9 +140,16 @@ py -3.13 -m venv .venv
 </div>
 
 - &rlm;`say`: כל המשפטים שמפעילים את הקיצור. צריך לומר את המשפט כולו, במילים האלה.
-- &rlm;`steps`: הצעדים, לפי הסדר. בינתיים יש רק `open`, עם שם התוכנה כמו בתפריט התחל או כתובת אתר.
+- &rlm;`steps`: הצעדים, לפי הסדר. אלה הסוגים:
+  - &rlm;`open`: פותח תוכנה, בשם שלה בתפריט התחל, או כתובת אתר.
+  - &rlm;`press`: לוחץ על מקש או על כמה מקשים יחד, למשל `ctrl+n`.
+  - &rlm;`type`: מקליד את הטקסט.
+  - &rlm;`wait`: מחכה מספר שניות, עד 60. כותבים מספר בלי מרכאות.
+  - &rlm;`ask`: מעביר את ההמשך ל-Claude, כאילו אמרת את זה. רק בתור הצעד האחרון.
 
-סוגרים את Glide לפני שעורכים את הקובץ, ואז מפעילים שוב. אם משהו בקיצור לא תקין, Glide אומר מה הבעיה בהפעלה ומדלג רק עליו. קיצור רץ בלי לשאול, גם במצב **Ask first**. "עצור" עוצר אותו לפני הצעד הבא.
+אחרי `open` הוא מחכה לחלון לפני שהוא לוחץ או מקליד. אם החלון לא הגיע, או שחלון אחר קפץ לפניו, הוא לא מקליד שם.
+
+אפשר לערוך את הקיצורים גם כש-Glide פועל: שומרים את הקובץ, והמשפט הבא כבר משתמש בגרסה החדשה. כדי לנגן פלייליסט אחר, למשל, משנים את המילים אחרי `ask`. אם משהו בקיצור לא תקין, Glide אומר מה הבעיה ומדלג רק עליו. הגדרות אחרות בקובץ נקראות רק בהפעלה, ולכן סוגרים את Glide לפני שמשנים אותן. קיצור רץ בלי לשאול, גם במצב **Ask first**, אבל צעד מסוכן עדיין דורש אישור, למשל Enter בטרמינל. מה ש-`ask` מעביר ל-Claude עובד לפי הכללים הרגילים. "עצור" עוצר את הקיצור לפני הצעד הבא.
 
 ## חיבור הטלפון
 
@@ -195,6 +212,46 @@ tailscale serve --bg 47801
 
 רק מכשירים ברשת ה-Tailscale שלך יכולים לפתוח את הכתובת. לא משתמשים ב-`tailscale funnel`, שפותח אותה לאינטרנט. שם המחשב שבכתובת מופיע ברשימות תעודות ציבוריות, אז אם השם פרטי, משנים אותו קודם ב-Tailscale.
 
+### Apple Watch
+
+מדברים אל השעון, Glide מבצע במחשב, ותשובה קצרה חוזרת לשעון. זה עובד דרך אפליקציית Shortcuts של Apple, אז אין מה להתקין. קודם צריך שהאפליקציה לאייפון תעבוד, והאייפון צריך להיות ליד השעון עם Tailscale פועל.
+
+**1. מקבלים קוד.** באפליקציה באייפון לוחצים על **More**, אחר כך **Apple Watch** ואז **Make a code**, ומעתיקים אותו. הוא מוצג פעם אחת בלבד, ומי שמחזיק בו יכול להפעיל את Glide במחשב שלך. **Remove the watch** באותו מקום מבטל אותו.
+
+**2. בונים את הקיצור Glide** באפליקציית Shortcuts באייפון, בסדר הזה. משתנים בוחרים מהרשימה, לא מקלידים.
+
+1. &rlm;**Dictate Text**. באפשרויות שלו בוחרים את השפה שבה מדברים.
+2. &rlm;**Random Number** בין 1 ל-999999999.
+3. &rlm;**Get Contents of URL**: הכתובת שלך עם `/watch` בסוף, למשל `https://my-pc.tail1234.ts.net/watch`. באפשרויות קובעים:
+   - &rlm;Method: **POST**
+   - &rlm;Headers: אחד, המפתח הוא `Glide-Watch` והטקסט הוא הקוד
+   - &rlm;Request Body: **JSON**, עם שלושה שדות **Text**: `do` הוא `ask`, `text` הוא המשתנה `Dictated Text`, ו-`once` הוא המשתנה `Random Number`
+4. &rlm;**Set Variable** בשם `Reply` עם `Contents of URL`.
+5. &rlm;**Repeat** 15 פעמים. כל מה שעד שלב 13 נכנס לתוכו.
+6. &rlm;**Get Dictionary Value**: הערך של `more` מתוך `Reply`.
+7. &rlm;**If** `Dictionary Value` **is** `yes`. שלבים 8 עד 12 נכנסים בין **If** ל-**Otherwise**.
+8. &rlm;**Get Dictionary Value**: הערך של `doing` מתוך `Reply`. אחריו **If** שני: `Dictionary Value` **is** `ask`. בתוכו:
+   - &rlm;**Get Dictionary Value**: הערך של `text` מתוך `Reply`
+   - &rlm;**Choose from Menu**, כשהשאלה (Prompt) היא אותו `Dictionary Value`, עם שלוש אפשרויות: `Yes`, `No`, `Speak`
+   - תחת **Yes**: פעולת **Text** עם `yes`, ואז **Set Variable** בשם `Answer`
+   - תחת **No**: פעולת **Text** עם `no`, ואז **Set Variable** בשם `Answer`
+   - תחת **Speak**: פעולת **Dictate Text**, ואז **Set Variable** בשם `Answer`. זה לשאלות כמו "איזה דן?"
+9. אחרי ה-**End If** השני: **Get Dictionary Value** של `job` מתוך `Reply`, ואז **Set Variable** בשם `Job`.
+10. &rlm;**Get Dictionary Value** של `question` מתוך `Reply`, ואז **Set Variable** בשם `Question`.
+11. שוב **Get Contents of URL**, עם אותה כתובת, אותו Method ואותו Header. ב-JSON ארבעה שדות **Text**: `do` הוא `next`, ו-`job`, `question`, `answer` הם המשתנים `Job`, `Question`, `Answer`.
+12. &rlm;**Set Variable** בשם `Reply` עם ה-`Contents of URL` החדש.
+13. תחת **Otherwise**: **Get Dictionary Value** של `text` מתוך `Reply`, אחר כך **Show Result**, ואז **Stop This Shortcut**.
+14. אחרי **End Repeat**: **Show Result** עם `Still working`. Glide ממשיך לבד.
+
+**3. בונים את הקיצור Glide Stop:** **Get Contents of URL** כמו קודם, עם שדה JSON אחד: `do` הוא `stop`. אחר כך **Get Dictionary Value** של `text`, ו-**Show Result**.
+
+**4. שמים אותם בשעון.** בכל קיצור לוחצים על **i** ומפעילים **Show on Apple Watch**. בשעון לוחצים לחיצה ארוכה על פני השעון, אחר כך **Edit**, מחליקים ל-Complications ובוחרים את הקיצור תחת Shortcuts. אם יש בשעון כפתור פעולה: **Settings**, **Action Button**, **Shortcut**.
+
+- צעד מסוכן מחכה 60 שניות ל-**Yes** שלך. בלי אישור הוא לא מתבצע.
+- כש-Glide סגור, השעון מציג "Glide is starting" ומפעיל אותו. מבקשים שוב אחרי כ-20 שניות. בשביל זה צריך את התוכנה הקטנה שבהמשך.
+- תשובה ריקה אומרת שאף אחד לא ענה: המחשב כבוי או ישן, או ש-Glide והתוכנה הקטנה לא פועלים.
+- לא משתפים את הקיצורים האלה, כי הקוד שלך בתוכם.
+
 ### להעיר את Glide מהטלפון
 
 הפקודה הזאת מפעילה עם Windows תוכנה קטנה מאוד, שמחכה לטלפון כש-Glide סגור:
@@ -218,6 +275,7 @@ powershell -ExecutionPolicy Bypass -File startup.ps1
 - **הוא לא שומע**: לוחצים על האייקון ובודקים שכתוב **Mic on**, ושבהגדרות הצליל של Windows נבחר המיקרופון הנכון.
 - **הוא לא מצליח ללחוץ בתוכנה אחת**: היא פועלת כמנהל. מפעילים אותה רגיל.
 - &rlm;**"I can't find your PC" בטלפון**: בודקים שזה אותו Wi-Fi, ואם כן מוסיפים את כללי חומת האש שלמעלה.
+- &rlm;**"Glide does not know this watch"**: הקוד בקיצור חסר, שגוי או הוחלף. יוצרים קוד חדש באפליקציה באייפון ושמים אותו בכל הקיצורים.
 - &rlm;**"That code is wrong or has run out"**: לוחצים שוב על **Phone** במחשב ומקבלים קוד חדש.
 - &rlm;**"Git for Windows is needed once"**: מתקינים אותו ולוחצים שוב על **Phone**.
 

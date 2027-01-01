@@ -66,6 +66,11 @@ _phone = re.compile(r"(?:please )?(?:connect|pair|link|add) (?:to )?(?:my|the|a)
 def phone_order(s):
     """'connect my phone': shows the code for the Glide app. 'connect my phone to the speaker' is an ordinary job."""
     return bool(_phone.fullmatch(norm(s)))
+# The sentences about Glide itself, in the order they count: (name, finds its value or None). A new one needs a line here and one in Agent._obey; everything else asks this table.
+ORDERS = (("self", self_order), ("debug", debug_order), ("share", share_order), ("phone", lambda s: phone_order(s) or None))
+def orders(s):
+    """(name, value) for every one of ORDERS that this sentence is."""
+    return ((n, v) for n, find in ORDERS if (v := find(s)) is not None)
 def wakes(s): return bool(_wake.search(norm(s)))
 _goon = re.compile(r"\b(?:continue|carry on|go on|keep (?:going|trying|at it|doing|working)|don'?t (?:stop|give up)|do not (?:stop|give up)|until (?:you|it|its|it's|the|all|every)|finish it|ו?ת?משי(?:ך|כי)|להמשיך|אל ת(?:פסיק|פסיקי|עצור|עצרי|וותר|וותרי)|בלי לעצור|עד ש\w*|עד הסוף|תסיים|תסיימי)\b")
 def goes_on(s):

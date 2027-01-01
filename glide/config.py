@@ -33,10 +33,22 @@ DEFAULTS = {
     "voice_shortcuts": [],          # one sentence that does several things (shortcuts.py). None are built in
 }
 
+BY_HAND = ("voice_shortcuts",)      # Glide never changes these, so what the file says now always counts, also while it runs
+
+def read():
+    """What the file says. ValueError when it is not valid JSON."""
+    d = json.loads(FILE.read_text("utf-8-sig"))
+    if not isinstance(d, dict): raise ValueError("it must begin with { and end with }")
+    return d
+def changed():
+    """A number that is different after every change of the file."""
+    try: return FILE.stat().st_mtime_ns
+    except OSError: return 0
+
 def load():
     d = dict(DEFAULTS)
     try:
-        d.update(json.loads(FILE.read_text("utf-8")))
+        d.update(read())
     except FileNotFoundError:
         pass
     except ValueError as e:
@@ -44,6 +56,9 @@ def load():
     return d
 
 def save(d):
+    try: now = read(); d = {k: v for k, v in d.items() if k not in BY_HAND} | {k: now[k] for k in BY_HAND if k in now}
+    except FileNotFoundError: pass
+    except ValueError: os.replace(FILE, FILE.with_suffix(".broken.json"))       # a slip while editing by hand: keep their work
     d = {k: v for k, v in d.items() if v != DEFAULTS.get(k)}     # only what was changed, so better defaults still arrive
     tmp = FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2), "utf-8")

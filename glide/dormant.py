@@ -7,6 +7,7 @@ import asyncio, ctypes, hashlib, hmac, ipaddress, json, os, secrets, shutil, soc
 from pathlib import Path
 from . import config
 from .config import ROOT
+from .watch import Gate, say
 from .web import Web
 
 PORT, BIGGEST = 47800, 64 * 1024         # BIGGEST: longest message a phone may send
@@ -33,6 +34,9 @@ class Keys:
         self.dir = folder or ROOT / "phone-keys"; self.key, self.cert, self.file = self.dir / "key.pem", self.dir / "cert.pem", self.dir / "phones.json"; self.lock = threading.Lock()
         try: self.phones = json.loads(self.file.read_text("utf-8"))
         except (OSError, ValueError): self.phones = {}
+        self.watch_file = self.dir / "watch.json"
+        try: self.watch = json.loads(self.watch_file.read_text("utf-8"))
+        except (OSError, ValueError): self.watch = None
     def context(self):
         if not (self.key.exists() and self.cert.exists()): self._make()
         c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.minimum_version = ssl.TLSVersion.TLSv1_2; c.load_cert_chain(self.cert, self.key)
@@ -54,6 +58,15 @@ class Keys:
         return hmac.compare_digest(p["hash"] if p else "0" * 64, h) and bool(p)
     def forget(self):
         with self.lock: self.phones = {}; self.dir.mkdir(parents=True, exist_ok=True); self._save()
+        self.drop_watch()           # a phone let it in
+    def add_watch(self):
+        """A new secret for the Apple Watch, in place of the one before."""
+        token = secrets.token_hex(32); w = {"hash": hashlib.sha256(token.encode()).hexdigest(), "since": time.strftime("%Y-%m-%d")}
+        with self.lock: t = self.watch_file.with_suffix(".tmp"); t.write_text(json.dumps(w), "utf-8"); os.replace(t, self.watch_file); self.watch = w
+        return token
+    def drop_watch(self):
+        with self.lock: self.watch = None; self.watch_file.unlink(missing_ok=True)
+    def knows_watch(self, token): w = self.watch; return hmac.compare_digest(w["hash"] if w else "0" * 64, hashlib.sha256(str(token).encode()).hexdigest()) and bool(w)
 
 async def read(r, most=BIGGEST):
     n, kind = struct.unpack(">IB", await r.readexactly(5))
@@ -114,7 +127,7 @@ class Door:
         self.server = await asyncio.start_server(self.come, self.host, port, ssl=self.keys.context(), ssl_handshake_timeout=8, ssl_shutdown_timeout=2, limit=BIGGEST * 2); self.port = self.server.sockets[0].getsockname()[1]
         try: self.udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(lambda: Hello(self), local_addr=(self.host, self.port))
         except OSError as e: note("cannot be found by itself, only by address:", e)
-        try: self.web = await Web(self.come).open(port and self.port + 1)
+        try: self.web = await Web(self.come, Gate(self.keys, self.watch)).open(port and self.port + 1)
         except OSError as e: note("no iPhone app:", e)
         note("waiting on port", self.port)
     def close(self):
@@ -140,11 +153,19 @@ class Door:
                 elif t == "wake" or t == "talk" and m.get("on") or t == "ask": return await self.wake(name, w)
         except (OSError, EOFError, ValueError, TypeError, KeyError, AttributeError, TimeoutError): pass
         finally: self.inside.discard(w); w.close()
+    async def watch(self, m):
+        """What the Apple Watch gets while Glide is closed. What it asked for is not kept: Glide needs a while, and they may have done it themselves by then."""
+        if m.get("do") not in ("ask", "next", "state", "answer", "stop", "wake"): return None
+        if m["do"] not in ("ask", "wake"): return say("asleep", "Glide is closed on the PC")
+        self.starting = asyncio.create_task(self.wake("the watch", None)); return say("waking", "Glide is starting. Ask again in about 20 seconds")
     async def wake(self, name, w):
+        """w: the phone to tell, or None for the watch, whose answer still has to get out before the door closes."""
         if self.busy(): return
         self.waking = True          # from here on nobody opens the door again until Glide is gone
         try:
-            note("woken by", name); w.write(pack({"t": "waking"})); await asyncio.wait_for(w.drain(), 3); await asyncio.sleep(.15)
+            note("woken by", name)
+            if w: w.write(pack({"t": "waking"})); await asyncio.wait_for(w.drain(), 3)
+            await asyncio.sleep(.15 if w else .5)
         except (OSError, TimeoutError): pass        # it asked, that is enough
         self.close()
         try: self.child = self.start()

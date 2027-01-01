@@ -1,6 +1,7 @@
 # Private: never commit these
 phone-keys/
 settings.json
+settings.broken.json
 usage.json
 glide.log
 logs/

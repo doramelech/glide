@@ -2,7 +2,7 @@
 
 Only this PC itself can reach it (127.0.0.1). `tailscale serve` stands in front: it brings the user's own devices here with a real certificate, which Safari
 wants before it gives out the microphone. A phone still needs a code from this PC and then its secret, as in remote.py. Only the standard library here."""
-import asyncio, base64, hashlib, struct
+import asyncio, base64, hashlib, json, struct
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -50,8 +50,8 @@ class Writer:
         self.w.close()
 
 class Web:
-    """come(r, w): whoever lets phones in, remote.Phone or dormant.Door."""
-    def __init__(self, come): self.come, self.server, self.port, self.inside = come, None, 0, set()
+    """come(r, w): whoever lets phones in, remote.Phone or dormant.Door. gate: the same for the Apple Watch (watch.py)."""
+    def __init__(self, come, gate=None): self.come, self.gate, self.server, self.port, self.inside = come, gate, None, 0, set()
     async def open(self, port): self.server = await asyncio.start_server(self._visit, "127.0.0.1", port, limit=BIGGEST * 2); self.port = self.server.sockets[0].getsockname()[1]; return self
     def close(self): self.server and self.server.close(); [w.transport.abort() for w in list(self.inside)]
     async def _visit(self, r, w):
@@ -62,6 +62,7 @@ class Web:
             h = {k.strip().lower(): v.strip() for k, _, v in (x.partition(":") for x in head[1:] if x)}; host = h.get("host", ""); path = path.partition("?")[0]
             if not ours(host) or "tailscale-funnel-request" in h: return await self._answer(w, "403 Forbidden")         # funnel: from the open internet, never
             if path == "/link" and h.get("upgrade", "").lower() == "websocket": return await self._link(r, w, h, host)
+            if path == "/watch" and self.gate: status, m = await self.gate.visit(r, how, h); return await self._answer(w, status, json.dumps(m, ensure_ascii=False).encode(), "application/json; charset=utf-8")
             if how not in ("GET", "HEAD") or path not in FILES: return await self._answer(w, "404 Not Found")
             name, kind = FILES[path]; await self._answer(w, "200 OK", (HERE / name).read_bytes(), kind, how == "HEAD")
         except (OSError, EOFError, ValueError, TimeoutError, asyncio.LimitOverrunError): pass

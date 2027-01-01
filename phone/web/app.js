@@ -29,7 +29,9 @@ function say(words, answer) {
 const tidy = ms => { clearTimeout(tidyT); tidyT = setTimeout(() => { if (!$("answer").textContent && !mic.on) say("", ""); }, ms); };
 $("card").onclick = e => { if (!waiting && !getSelection().toString() && e.target.tagName !== "BUTTON") say("", ""); };
 $("yes").onclick = () => reply(true); $("no").onclick = () => reply(false);
-function reply(v) { send({ t: "reply", v }); waiting = ""; $("line").placeholder = "Type here"; say("", ""); }
+function reply(v) { if (!linked()) return; send({ t: "reply", v }); asks(""); say("", ""); }
+/** What Glide waits for. For words, the line to answer in is opened. */
+function asks(kind) { waiting = kind; const text = kind === "text"; $("line").placeholder = text ? "Your answer" : "Type here"; $("ask").textContent = text ? "Send answer" : "Tell Glide"; if (text && $("keys").hidden) panel(true); }
 
 // -- the connection ---------------------------------------------------------------------------------
 // Each message: 1 byte kind (J: json, V: picture, A: microphone, S: sound of the PC), then the content. See glide/web.py.
@@ -62,6 +64,8 @@ class Link {
   close() { this.w.close(); this.w.onclose?.(); }
 }
 const send = m => link?.send(m);
+/** Nothing that is pressed may just vanish. */
+function linked() { if (link && !dormant) return true; hint("Not connected to the PC yet"); return false; }
 const pcName = () => saved.get("pc") || "PC";
 
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
@@ -88,7 +92,7 @@ async function pair() {
 }
 $("door-go").onclick = pair; $("code").onkeydown = e => { if (e.key === "Enter") pair(); };
 
-function atDoor(note = "") { round++; keys(false); show($("main"), false); show($("nap"), false); show($("door"), true); $("door-note").textContent = note; $("code").value = ""; show($("home"), !(navigator.standalone || matchMedia("(display-mode: standalone)").matches)); }
+function atDoor(note = "") { round++; keys(false); wristAway(); show($("main"), false); show($("nap"), false); show($("door"), true); $("door-note").textContent = note; $("code").value = ""; show($("home"), !(navigator.standalone || matchMedia("(display-mode: standalone)").matches)); }
 function forget() { round++; const l = link; link = null; dormant = wanted = false; waking = 0; quiet(); hush(); if (l) { l.closed = null; l.close(); } ["id", "token", "pc"].forEach(saved.drop); }
 
 /** Keeps trying for as long as the app is on the screen. */
@@ -103,7 +107,7 @@ async function connect() {
 }
 /** Let in. */
 function enter(me, l) {
-  const ok = l.hello; saved.set("pc", ok.pc || "PC"); link = l; waiting = ""; title = ""; doing = ok.doing || "idle"; dormant = !!ok.dormant; tongue(ok.lang);
+  const ok = l.hello; saved.set("pc", ok.pc || "PC"); link = l; asks(""); title = ""; doing = ok.doing || "idle"; dormant = !!ok.dormant; tongue(ok.lang);
   l.take = (kind, m, b) => { if (link !== l) return; if (kind === "J") take(m); else if (kind === "V") screen.picture(l, b); else if (kind === "S" && playing) S.put(b); }; l.closed = () => lost(me, l);
   show($("door"), false); show($("main"), true); say("", "");
   if (dormant) { const failed = waking > 0; waking = 0; keys(false); paint(); napped(); if (failed) $("nap-note").textContent = "Glide closed again before it was ready. You can try once more."; if (wanted) wake(); return; }
@@ -111,7 +115,7 @@ function enter(me, l) {
 }
 function lost(me, l) {
   if (link !== l) return;
-  link = null; dormant = false; quiet(); hush(); screen.live = false; screen.draw(); waiting = ""; mic.busy(false); napped();
+  link = null; dormant = false; quiet(); hush(); screen.live = false; screen.draw(); asks(""); mic.busy(false); napped();
   if (me !== round || document.hidden) return;
   if (l.gone) { round++; paint(); $("status").textContent = "Another phone is connected now"; say("", "Another phone took over. Close and open Glide here to take it back."); return; }
   say("", ""); connect();
@@ -133,11 +137,12 @@ function take(m) {
       if (!s && m.end) { say("I didn't hear anything", ""); tidy(1800); } else { say(s, ""); if (m.end) tidy(5000); }
       break;
     case "answer": if (!waiting) { const w = $("words").textContent; say(w === "Listening" ? "" : w, s); aloud(s); } break;
-    case "ask": waiting = m.kind || "yesno"; say("", s); aloud(s); if (waiting === "text") $("line").placeholder = "Your answer"; break;
-    case "asked": waiting = ""; $("line").placeholder = "Type here"; say("", ""); break;
+    case "ask": asks(m.kind || "yesno"); say("", s); aloud(s); break;
+    case "asked": asks(""); say("", ""); break;
     case "title": title = s; paint(); break;
     case "doing": doing = m.s; mic.busy(doing === "busy"); if (doing !== "busy") title = ""; if (doing === "done") tidy(1500); paint(); break;
     case "lang": tongue(m.v); break;
+    case "watch": wrist(m); break;
     case "sound": if (m.bad && playing) noSound("Windows does not hand over the PC's sound"); break;
     case "dark": screen.dark = "Windows is locked or is asking for permission"; screen.draw(); break;
     case "blocked": hint("Windows does not let me click in that window. It may be running as administrator"); break;
@@ -330,15 +335,28 @@ function key(name, go) { const b = document.createElement("button"); b.textConte
 const marks = () => { for (const k in mods) { mods[k].classList.toggle("on", held.has(k)); mods[k].setAttribute("aria-pressed", held.has(k)); } };
 for (const k of ["ctrl", "shift", "alt"]) mods[k] = key(k[0].toUpperCase() + k.slice(1), () => { if (!held.delete(k)) held.add(k); marks(); });
 for (const [n, k] of KEYS) key(n, () => strike(k));
-function strike(k) { send({ t: "key", key: [...held].filter(m => !k.includes(m)).map(m => m + "+").join("") + k }); held.clear(); marks(); }
-function keys(on) { show($("keys"), on); if (on) line.focus(); else line.blur(); }
+function strike(k) { if (!linked()) return; send({ t: "key", key: [...held].filter(m => !k.includes(m)).map(m => m + "+").join("") + k }); held.clear(); marks(); }
+function panel(on) { show($("keys"), on); $("b-keys").setAttribute("aria-expanded", on); }
+function keys(on) { panel(on); if (on) line.focus(); else line.blur(); }
 const grow = () => { line.style.height = "auto"; line.style.height = Math.min(110, line.scrollHeight + 2) + "px"; }; line.oninput = grow;
-line.onfocus = () => { if (navigator.maxTouchPoints) document.body.classList.add("typing"); }; line.onblur = () => document.body.classList.remove("typing");
 for (const b of [$("ask"), $("type")]) b.onpointerdown = e => e.preventDefault();
-$("ask").onclick = () => { const s = line.value.trim(); if (!s || !link) return; if (waiting === "text") reply(s); else { send({ t: "ask", text: s.slice(0, 4000) }); say(s, ""); } line.value = ""; grow(); keys(false); };
-$("type").onclick = () => { const s = line.value; if (!s || !link) return; if (held.size && /^[A-Za-z0-9]$/.test(s.trim())) strike(s.trim().toLowerCase()); else send({ t: "type", text: s.slice(0, 4000) }); line.value = ""; grow(); };
-/** The keyboard covers the page instead of making it smaller. */
-const fitted = () => { const v = visualViewport; document.documentElement.style.setProperty("--high", v && innerHeight - v.height > 80 ? v.height + "px" : "100%"); scrollTo(0, 0); }; visualViewport?.addEventListener("resize", fitted); visualViewport?.addEventListener("scroll", fitted);
+$("ask").onclick = () => { const s = line.value.trim(); if (!s) return line.focus(); if (!linked()) return; if (waiting === "text") reply(s); else { send({ t: "ask", text: s.slice(0, 4000) }); say(s, ""); } line.value = ""; grow(); keys(false); };
+$("type").onclick = () => { const s = line.value; if (!s) return line.focus(); if (!linked()) return; if (held.size && /^[A-Za-z0-9]$/.test(s.trim())) strike(s.trim().toLowerCase()); else { send({ t: "type", text: s.slice(0, 4000) }); hint("Typed on the PC"); } line.value = ""; grow(); };
+/** The iPhone's keyboard covers the page instead of making it smaller, so while someone types, the app takes only the part that can still be seen.
+ *  Not worked out from innerHeight: on some iPhones that shrinks together with the keyboard, and then the line stayed underneath. */
+let field = null, checks = [];
+function fitted() {
+  const v = visualViewport, root = document.documentElement, body = document.body.classList, on = !!field && !!v, all = root.clientHeight;
+  root.style.setProperty("--high", on ? v.height + "px" : "100%"); root.style.setProperty("--top", on ? v.offsetTop + "px" : "0px");
+  body.toggle("tight", on && v.height < 260); if (!on || v.height < all * .85) body.remove("blind"); if (scrollX || scrollY) scrollTo(0, 0);
+}
+document.addEventListener("focusin", e => {
+  if (!e.target.matches("textarea, input:not([readonly])") || !navigator.maxTouchPoints) return; field = e.target; document.body.classList.add("typing"); checks.forEach(clearTimeout); fitted();
+  const look = last => { fitted(); if (last && visualViewport && visualViewport.height >= document.documentElement.clientHeight * .85) document.body.classList.add("blind"); if (field === $("code")) $("door-go").scrollIntoView({ block: "nearest" }); };
+  checks = [setTimeout(look, 350, false), setTimeout(look, 800, true)];          // it slides in, and not every iPhone says when it is there
+});
+document.addEventListener("focusout", () => { field = null; checks.forEach(clearTimeout); document.body.classList.remove("typing"); fitted(); });
+visualViewport?.addEventListener("resize", fitted); visualViewport?.addEventListener("scroll", fitted);
 
 // -- the language they speak: chosen here or on the PC, the same for both ------------------------------------------------------------
 const LANGS = [...$("lang").children];
@@ -346,16 +364,31 @@ const LANGS = [...$("lang").children];
 function tongue(v) { show($("lang"), v); for (const b of LANGS) { const on = b.dataset.v === v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); } }
 for (const b of LANGS) b.onclick = () => { if (!link) return hint("Not connected to the PC yet"); const v = b.dataset.v; tongue(v); send({ t: "lang", v }); hint(v === "he" ? "I listen for Hebrew only" : v === "en" ? "I listen for English only" : "I work out the language myself"); };
 
+// -- the Apple Watch: its code is made here, because this phone is already known to the PC. See glide/watch.py -------------------------------
+/** What the PC says about it. The code comes only once, right after it was made. */
+function wrist(m) {
+  const has = !!m.since; if ($("wrist").hidden) return; show($("w-new"), m.secret); $("w-secret").value = m.secret || ""; show($("w-make"), !m.secret); show($("w-drop"), has); $("w-make").textContent = has ? "Make a new code" : "Make a code";
+  $("w-note").textContent = m.secret ? "Copy this code into the watch's shortcuts now. It is shown only once. Whoever has it can use Glide on your PC, so do not share the shortcuts." : has ? `A watch may use Glide since ${m.since}. A new code replaces the old one.` : "Your watch can use Glide through the Shortcuts app. It needs its own code first.";
+}
+function wristAway() { show($("wrist"), false); $("w-secret").value = ""; }
+const askWrist = what => { if (link && !dormant) send({ t: "watch", do: what }); else $("w-note").textContent = "Not connected to the PC yet. Try again in a moment."; };
+$("m-watch").onclick = () => { if (!link || dormant) return hint("Not connected to the PC yet"); for (const n of ["w-new", "w-make", "w-drop"]) show($(n), false); $("w-note").textContent = "This Glide on your PC does not know the watch yet. Close Glide there and start it again."; show($("wrist"), true); askWrist("look"); };          // an older Glide does not answer
+$("w-make").onclick = () => { if ($("w-drop").hidden || confirm("Make a new code? The old one stops working.")) askWrist("new"); };
+$("w-drop").onclick = () => { if (confirm("Remove the watch? Its shortcuts stop working.")) askWrist("drop"); };
+$("w-copy").onclick = async () => { const b = $("w-copy"); try { await navigator.clipboard.writeText($("w-secret").value); b.textContent = "Copied"; } catch { $("w-secret").select(); b.textContent = "Hold the code to copy it"; } setTimeout(() => { b.textContent = "Copy the code"; }, 2500); };
+$("w-close").onclick = wristAway;
+
 // -- the bar and the menu --------------------------------------------------------------------------------------------------------
 const mode = () => { small($("b-mode"), fingers.pointer ? "Pointer" : "Touch", fingers.pointer ? "pointer" : "touch"); screen.draw(); };
 $("b-keys").onclick = () => keys($("keys").hidden);
 $("b-mode").onclick = () => { fingers.pointer = !fingers.pointer; saved.set("pointer", fingers.pointer ? "1" : "0"); mode(); hint(fingers.pointer ? "Your finger moves the pointer. Tap to click" : "Tap where you want to click. Hold, then slide, to drag"); };
-$("b-stop").onclick = () => { send({ t: "stop" }); speechSynthesis?.cancel(); };
+$("b-stop").onclick = () => { speechSynthesis?.cancel(); if (!linked()) return; send({ t: "stop" }); hint("Stopped"); };
 $("b-more").onclick = () => { $("m-speak").setAttribute("aria-checked", saved.on("speak")); show($("m-dormant"), link); show($("menu"), $("menu").hidden); };
 $("m-speak").onclick = () => { const on = !saved.on("speak"); saved.set("speak", on ? "1" : "0"); if (!on) speechSynthesis?.cancel(); };
 $("m-fit").onclick = () => screen.fit(); $("m-dormant").onclick = () => { send({ t: "dormant" }); hint("Glide is closing on the PC. You can wake it from here"); };
 $("m-forget").onclick = () => { if (confirm("Forget this PC? You will need a new code to connect again.")) { forget(); atDoor(); } };
 $("menu").addEventListener("click", () => show($("menu"), false));
+document.addEventListener("pointerdown", e => { if (!e.target.closest?.("#menu, #b-more")) show($("menu"), false); });
 
 fingers.pointer = saved.on("pointer"); mode(); mic.look();
 navigator.serviceWorker?.register("/sw.js").catch(() => {});

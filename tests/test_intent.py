@@ -26,3 +26,6 @@ def test_instant():
 def test_words():
     assert is_stop("Stop.") and is_yes("כן") and is_no("Don't") and not is_yes("yes I told him")
     assert stable_prefix("open Spatifi and pl", "Open Spatifi and play my") == "Open Spatifi and"
+def test_orders():
+    for t, o in (("close yourself", ("self", "quit")), ("stop listening", ("self", "sleep")), ("debug mode on", ("debug", True)), ("תסגור את מצב דיבאג", ("debug", False)), ("hide yourself in screen share", ("share", False)), ("connect my phone", ("phone", True))): assert list(orders(t)) == [o]
+    for t in ("", "open Spotify", "stop", "connect my phone to the speaker", "why is debug mode on"): assert not list(orders(t))
